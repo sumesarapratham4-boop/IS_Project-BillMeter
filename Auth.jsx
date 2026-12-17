@@ -254,6 +254,60 @@ export function Login() {
 
         Continue with Google
       </button>
+      
+      {/* GOOGLE SIGN-UP BUTTON */}
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          margin: '22px 0'
+        }}
+      >
+        <div
+          style={{
+            height: 1,
+            background: 'var(--line, #ddd)',
+            flex: 1
+          }}
+        />
+
+        <span className="muted sm">OR</span>
+
+        <div
+          style={{
+            height: 1,
+            background: 'var(--line, #ddd)',
+            flex: 1
+          }}
+        />
+      </div>
+
+      <button
+        type="button"
+        className="btn block"
+        onClick={googleSignUp}
+        disabled={busy}
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: 10,
+          width: '100%',
+          marginBottom: 16
+        }}
+      >
+        <img
+          src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg"
+          alt="Google"
+          width="19"
+          height="19"
+        />
+
+        {busy ? 'Please wait…' : 'Sign up with Google'}
+      </button>
+
 
       <p
         className="muted"
