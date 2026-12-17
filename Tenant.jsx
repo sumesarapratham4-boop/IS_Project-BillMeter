@@ -722,22 +722,83 @@ function download(i, org) {
   const html = `<!doctype html><title>${i.number}</title><body style="font-family:system-ui;max-width:640px;margin:40px auto;color:#0f172a"><h1 style="color:#7c3aed">BillMeter</h1><h2>Invoice ${i.number}</h2><p>${org}<br>Issued ${dt(i.created_at)} · Due ${dt(i.due_at)} · Status: <b>${i.status}</b></p><table width="100%" cellpadding="8" style="border-collapse:collapse">${rows}<tr><td>Subtotal</td><td align="right">${money(i.subtotal)}</td></tr><tr><td>GST (18%)</td><td align="right">${money(i.tax)}</td></tr><tr style="font-weight:700;font-size:18px;border-top:2px solid #0f172a"><td>Total</td><td align="right">${money(i.total)}</td></tr></table></body>`
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' })); a.download = `${i.number}.html`; a.click()
 }
+
 export function Invoices() {
-  const s = useApi('/invoices'), { me } = useAuth(), toast = useToast(), [sel, setSel] = useState(null), [detail, setDetail] = useState(null), [pay, setPay] = useState(false), [busy, setBusy] = useState(false)
-  const open = async id => { setSel(id); setDetail(null); setPay(false); setDetail(await api('/invoices/' + id)) }
-  const doPay = async body => { setBusy(true); try { await api(`/invoices/${sel}/pay`, { method: 'POST', body }); toast('Payment successful'); setPay(false); s.reload(); setDetail(await api('/invoices/' + sel)) } catch (e) { toast(e.message, 'bad'); s.reload() } finally { setBusy(false) } }
-  return <><Head title="Invoices" sub="Your complete billing history" />
-    <Load s={s}><Card><div className="tbl"><table><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Status</th><th className="r">Total</th></tr></thead><tbody>
-      {s.data?.map(i => <tr key={i.id} onClick={() => open(i.id)} style={{ cursor: 'pointer' }}><td><b>{i.number}</b></td><td>{dt(i.created_at)}</td><td>{dt(i.due_at)}</td><td><Badge>{i.status}</Badge></td><td className="r"><b>{money(i.total)}</b></td></tr>)}</tbody></table>{!s.data?.length && <Empty>No invoices yet. Close a billing period to generate one.</Empty>}</div></Card></Load>
-    {sel && <Modal wide title={detail ? `Invoice ${detail.number}` : 'Invoice'} onClose={() => setSel(null)}>{!detail ? <Spinner /> : <>
-      <div className="row" style={{ marginBottom: 12 }}><Badge>{detail.status}</Badge><span className="muted sm">Issued {dt(detail.created_at)} · Due {dt(detail.due_at)}</span></div>
-      {detail.lines.map((l, i) => <div key={i} className="line"><span className="muted">{l.label}</span><b>{money(l.amount)}</b></div>)}
-      <div className="line" style={{ borderTop: '1px solid var(--line)' }}><span className="muted">Subtotal</span><span>{money(detail.subtotal)}</span></div><div className="line"><span className="muted">GST (18%)</span><span>{money(detail.tax)}</span></div><div className="line total"><span>Total</span><span>{money(detail.total)}</span></div>
-      {detail.payments.length > 0 && <><h2 style={{ marginTop: 16 }}>Payment attempts</h2>{detail.payments.map((p, i) => <div key={i} className="line"><span>Card •••• {p.last4}</span><span><Badge>{p.status}</Badge> <span className="muted sm">{ago(p.created_at)}</span></span></div>)}</>}
-      <div className="gap no-print" style={{ marginTop: 16 }}><button className="btn" onClick={() => download(detail, me.tenant.name)}><Download size={16} />Download</button><button className="btn" onClick={() => window.print()}><Printer size={16} />Print</button>
-        {detail.status !== 'paid' && <>{me.tenant.card_last4 && <button className="btn pri" disabled={busy} onClick={() => doPay({})}>Pay with •••• {me.tenant.card_last4}</button>}<button className="btn" onClick={() => setPay(!pay)}>Use another card</button></>}</div>
-      {pay && <div style={{ marginTop: 16 }}><CardForm label={`Pay ${money(detail.total)}`} busy={busy} save={false} onSubmit={doPay} /></div>}</>}</Modal>}</>
+  const { me } = useAuth()
+  const [data, setData] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    async function loadInvoices() {
+      try {
+        setLoading(true)
+
+        const tenantId = me?.tenant?.id
+        if (!tenantId) return
+
+        const q = query(
+          collection(db, 'invoices'),
+          where('tenantId', '==', tenantId)
+        )
+
+        const snapshot = await getDocs(q)
+
+        setData(snapshot.docs.map(item => ({
+          id: item.id,
+          ...item.data()
+        })))
+
+        setError(null)
+      } catch (e) {
+        console.error('Firebase invoices error:', e)
+        setError(e.message)
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadInvoices()
+  }, [me?.tenant?.id])
+
+  const s = { data, loading, error, reload: () => {} }
+
+  return <>
+    <Head title="Invoices" sub="View your billing history and invoices" />
+
+    <Load s={s}>
+      <Card>
+        {data.length === 0 ? (
+          <Empty text="No invoices found yet." />
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.map(invoice => (
+                  <tr key={invoice.id}>
+                    <td>{invoice.number || invoice.id}</td>
+                    <td>{invoice.created_at || invoice.createdAt || '-'}</td>
+                    <td>{invoice.status || 'Pending'}</td>
+                    <td>{money(invoice.total || 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </Load>
+  </>
 }
+
 
 export function Plans() {
   const s = useApi('/plans'), { me, load } = useAuth(), toast = useToast(), nav = useNavigate(), [pick, setPick] = useState(null), [pr, setPr] = useState(null), [err, setErr] = useState('')
