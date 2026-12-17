@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Layers, DollarSign, Zap, Users, TrendingUp, AlertTriangle, Plus, Download, Printer, CreditCard, Tag, Wallet, HardDrive, Activity, Check } from 'lucide-react'
-import { api, useApi, useAuth } from '../api.jsx'
+import { api, useApi, useAuth } from './api.jsx'
 import { Card, KPI, Badge, Spinner, Meter, Modal, Field, AreaChart, Donut, Empty, useToast, fmt, money, dt, ago } from '../ui.jsx'
 
 export const LABEL = { tenant_created: 'Workspace created', plan_changed: 'Plan changed', usage_aggregated: 'Usage aggregated', invoice_generated: 'Invoice generated', payment_succeeded: 'Payment received', payment_failed: 'Payment failed', seat_added: 'Team member added', seat_removed: 'Team member removed', tenant_status: 'Workspace status changed' }
