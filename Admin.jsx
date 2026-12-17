@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { DollarSign, Building2, TrendingUp, TrendingDown, AlertTriangle, Users, Search, ShieldAlert, RotateCcw } from 'lucide-react'
 import { api, useApi } from './api.jsx'
-import { Card, KPI, Badge, BarChart, Donut, Empty, useToast, money, fmt, dt } from '../ui.jsx'
+import { Card, KPI, Badge, BarChart, Donut, Empty, useToast, money, fmt, dt } from './ui.jsx'
 import { Head, Load } from './Tenant.jsx'
 import { LedgerView } from './More.jsx'
 
