@@ -801,15 +801,26 @@ export function Invoices() {
 
 
 export function Plans() {
-  const s = useApi('/plans'), { me, load } = useAuth(), toast = useToast(), nav = useNavigate(), [pick, setPick] = useState(null), [pr, setPr] = useState(null), [err, setErr] = useState('')
-  const choose = async p => { setPick(p); setPr(null); setErr(''); try { setPr(await api('/billing/plan', { method: 'POST', body: { planId: p.id, preview: true } })) } catch (e) { setErr(e.message) } }
-  const confirm = async () => { try { await api('/billing/plan', { method: 'POST', body: { planId: pick.id } }); await load(); toast(`Switched to ${pick.name}`); nav('/app/billing') } catch (e) { setErr(e.message) } }
-  return <><Head title="Plans" sub="Upgrade or downgrade at any time — changes are prorated" />
-    <Load s={s}><div className="grid g3" style={{ marginTop: 14 }}>{s.data?.map(p => { const cur = p.id === me.tenant.plan_id; return <Card key={p.id} className={'plan-card ' + (cur ? 'cur' : '')}>{p.id === 'growth' && <span className="pop">Most popular</span>}<div className="pbar" style={{ background: p.color }} /><h2 style={{ fontSize: 19 }}>{p.name}</h2><div className="price">{money(p.price).replace('.00', '')}<span className="muted sm">/mo</span></div>
-      <ul><li>{fmt(p.api_limit)} API calls / month</li><li>{p.seat_limit} team seats</li><li>{p.storage_limit} GB storage</li><li>${p.api_rate} per extra call</li><li>Volume discount on high overage</li></ul>
-      <button className={'btn block ' + (cur ? '' : 'pri')} disabled={cur} onClick={() => choose(p)}>{cur ? 'Current plan' : `Switch to ${p.name}`}</button></Card> })}</div></Load>
-    {pick && <Modal title={`Switch to ${pick.name}`} onClose={() => setPick(null)}>{err ? <div className="alert bad">{err}</div> : !pr ? <Spinner /> : <>
-      <p className="muted">{pr.from.name} → <b>{pr.to.name}</b> · {Math.round(pr.remaining * 100)}% of this billing period remains.</p>
-      <div className="alert pro" style={{ margin: '14px 0' }}>{pr.diff > 0 ? <>An immediate prorated invoice of <b>{money(pr.diff)}</b> + GST will be created.</> : pr.diff < 0 ? <><b>{money(-pr.diff)}</b> will be added as account credit for your next invoice.</> : 'No proration charge.'}</div></>}
-      <div className="gap"><button className="btn" onClick={() => setPick(null)}>Cancel</button>{pr && <button className="btn pri" onClick={confirm}>Confirm change</button>}</div></Modal>}</>
+  const [data, setData] = useState([])
+const [loading, setLoading] = useState(true)
+const [error, setError] = useState(null)
+
+useEffect(() => {
+  async function loadPlans() {
+    try {
+      const snapshot = await getDocs(collection(db, 'plans'))
+      setData(snapshot.docs.map(item => ({
+        id: item.id,
+        ...item.data()
+      })))
+      setError(null)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  loadPlans()
+}, [])
 }
