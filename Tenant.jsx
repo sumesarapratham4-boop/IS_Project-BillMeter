@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Layers, DollarSign, Zap, Users, TrendingUp, AlertTriangle, Plus, Download, Printer, CreditCard, Tag, Wallet, HardDrive, Activity, Check } from 'lucide-react'
 import { api, useApi, useAuth } from './api.jsx'
 import { Card, KPI, Badge, Spinner, Meter, Modal, Field, AreaChart, Donut, Empty, useToast, fmt, money, dt, ago } from './ui.jsx'
+import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore'
+import { db } from './firebase'
 
 export const LABEL = { tenant_created: 'Workspace created', plan_changed: 'Plan changed', usage_aggregated: 'Usage aggregated', invoice_generated: 'Invoice generated', payment_succeeded: 'Payment received', payment_failed: 'Payment failed', seat_added: 'Team member added', seat_removed: 'Team member removed', tenant_status: 'Workspace status changed' }
 export const Head = ({ title, sub, children }) => <div className="page-h row"><div><h1>{title}</h1><p>{sub}</p></div><div className="gap">{children}</div></div>
@@ -28,16 +30,193 @@ export function Dashboard() {
     })()}</Load></>
 }
 
+
 export function Usage() {
-  const s = useApi('/usage'), toast = useToast(), [res, setRes] = useState('api')
-  const sim = async (resource, quantity) => { await api('/usage/simulate', { method: 'POST', body: { resource, quantity } }); toast('Usage recorded'); s.reload() }
-  return <><Head title="Usage tracking" sub="Metered consumption for the current billing period"><button className="btn" onClick={() => sim('api', 5000)}><Zap size={16} />+5,000 API calls</button><button className="btn" onClick={() => sim('storage', 2)}><HardDrive size={16} />+2 GB storage</button></Head>
-    <Load s={s}>{s.data && <><div className="grid g3"><Meter icon={TrendingUp} label="API calls" value={s.data.usage.api} max={s.data.plan.api_limit} /><Meter icon={HardDrive} label="Storage" value={s.data.usage.storage} max={s.data.plan.storage_limit} unit=" GB" /><Meter icon={Users} label="Seats" value={s.data.usage.seats} max={s.data.plan.seat_limit} /></div>
-      <Card style={{ marginBottom: 16 }}><div className="row"><h2>Daily usage, last 30 days</h2><div className="tabs" style={{ width: 220, margin: 0 }}><button className={res === 'api' ? 'on' : ''} onClick={() => setRes('api')}>API calls</button><button className={res === 'storage' ? 'on' : ''} onClick={() => setRes('storage')}>Storage</button></div></div>
-        <AreaChart data={s.data[res]} color={res === 'api' ? '#7c3aed' : '#0ea5e9'} id={res} /></Card>
-      <Card><h2>Recent usage events</h2><div className="tbl"><table><thead><tr><th>When</th><th>Resource</th><th>Source</th><th className="r">Quantity</th></tr></thead><tbody>
-        {s.data.events.map((e, i) => <tr key={i}><td>{ago(e.created_at)}</td><td><Badge tone={e.resource === 'api' ? 'pro' : 'info'}>{e.resource === 'api' ? 'API calls' : 'Storage'}</Badge></td><td className="muted">{e.source}</td><td className="r"><b>{fmt(e.quantity)}</b>{e.resource === 'storage' && ' GB'}</td></tr>)}</tbody></table></div></Card></>}</Load></>
+  const { me } = useAuth()
+  const toast = useToast()
+  const [res, setRes] = useState('api')
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  async function loadUsage() {
+    try {
+      setLoading(true)
+      setError('')
+
+      const tenantId = me?.tenant?.id
+      if (!tenantId) throw new Error('Workspace not found.')
+
+      const tenantRef = doc(db, 'tenants', tenantId)
+      const tenantSnap = await getDoc(tenantRef)
+
+      if (!tenantSnap.exists()) throw new Error('Workspace not found.')
+
+      const tenant = tenantSnap.data()
+
+      const planRef = doc(db, 'plans', tenant.plan_id)
+      const planSnap = await getDoc(planRef)
+
+      if (!planSnap.exists()) throw new Error('Plan not found in Firebase.')
+
+      const usageQuery = query(
+        collection(db, 'usage_events'),
+        where('tenantId', '==', tenantId)
+      )
+
+      const usageSnap = await getDocs(usageQuery)
+
+      const events = usageSnap.docs.map(d => ({
+        id: d.id,
+        ...d.data()
+      }))
+
+      const now = new Date()
+      const start = new Date(now.getFullYear(), now.getMonth(), 1)
+
+      const currentEvents = events.filter(e => {
+        const date = e.createdAt?.toDate?.()
+        return date && date >= start
+      })
+
+      const apiTotal = currentEvents
+        .filter(e => e.resource === 'api')
+        .reduce((sum, e) => sum + Number(e.quantity || 0), 0)
+
+      const storageTotal = currentEvents
+        .filter(e => e.resource === 'storage')
+        .reduce((sum, e) => sum + Number(e.quantity || 0), 0)
+
+      const plan = planSnap.data()
+
+      const daily = resource => {
+        return Array.from({ length: 30 }, (_, i) => {
+          const date = new Date()
+          date.setDate(date.getDate() - (29 - i))
+          const key = date.toDateString()
+
+          const total = events
+            .filter(e =>
+              e.resource === resource &&
+              e.createdAt?.toDate?.()?.toDateString() === key
+            )
+            .reduce((sum, e) => sum + Number(e.quantity || 0), 0)
+
+          return { date: key, value: total }
+        })
+      }
+
+      const memberQuery = query(
+        collection(db, 'users'),
+        where('tenantId', '==', tenantId)
+      )
+
+      const memberSnap = await getDocs(memberQuery)
+
+      setData({
+        plan: {
+          ...plan,
+          id: tenant.plan_id
+        },
+        usage: {
+          api: apiTotal,
+          storage: storageTotal,
+          seats: memberSnap.size
+        },
+        api: daily('api'),
+        storage: daily('storage'),
+        events: [...currentEvents]
+          .sort((a, b) =>
+            b.createdAt.toMillis() - a.createdAt.toMillis()
+          )
+          .map(e => ({
+            ...e,
+            created_at: e.createdAt.toDate()
+          }))
+      })
+
+    } catch (e) {
+      console.error('Usage loading error:', e)
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (me?.tenant?.id) loadUsage()
+  }, [me?.tenant?.id])
+
+  async function sim(resource, quantity) {
+    toast('Usage recording requires a Firebase Cloud Function.', 'bad')
+  }
+
+  return (
+    <>
+      <Head title="Usage tracking" sub="Metered consumption for the current billing period">
+        <button className="btn" onClick={() => sim('api', 5000)}>
+          <Zap size={16} />+5,000 API calls
+        </button>
+        <button className="btn" onClick={() => sim('storage', 2)}>
+          <HardDrive size={16} />+2 GB storage
+        </button>
+      </Head>
+
+      {loading ? <Spinner /> : error ? (
+        <div className="alert bad">{error}</div>
+      ) : data && (
+        <>
+          <div className="grid g3">
+            <Meter icon={TrendingUp} label="API calls"
+              value={data.usage.api} max={data.plan.api_limit} />
+            <Meter icon={HardDrive} label="Storage"
+              value={data.usage.storage} max={data.plan.storage_limit} unit=" GB" />
+            <Meter icon={Users} label="Seats"
+              value={data.usage.seats} max={data.plan.seat_limit} />
+          </div>
+
+          <Card style={{ marginBottom: 16 }}>
+            <div className="row">
+              <h2>Daily usage, last 30 days</h2>
+              <div className="tabs" style={{ width: 220, margin: 0 }}>
+                <button className={res === 'api' ? 'on' : ''}
+                  onClick={() => setRes('api')}>API calls</button>
+                <button className={res === 'storage' ? 'on' : ''}
+                  onClick={() => setRes('storage')}>Storage</button>
+              </div>
+            </div>
+            <AreaChart data={data[res]} color={res === 'api' ? '#7c3aed' : '#0ea5e9'} id={res} />
+          </Card>
+
+          <Card>
+            <h2>Recent usage events</h2>
+            <div className="tbl">
+              <table>
+                <thead>
+                  <tr><th>When</th><th>Resource</th><th>Source</th><th className="r">Quantity</th></tr>
+                </thead>
+                <tbody>
+                  {data.events.map((e, i) => (
+                    <tr key={i}>
+                      <td>{ago(e.created_at)}</td>
+                      <td><Badge tone={e.resource === 'api' ? 'pro' : 'info'}>
+                        {e.resource === 'api' ? 'API calls' : 'Storage'}
+                      </Badge></td>
+                      <td className="muted">{e.source}</td>
+                      <td className="r"><b>{fmt(e.quantity)}</b>{e.resource === 'storage' && ' GB'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!data.events.length && <Empty>No usage events yet</Empty>}
+            </div>
+          </Card>
+        </>
+      )}
+    </>
+  )
 }
+
 
 export function CardForm({ onSubmit, busy, label, save }) {
   const [c, setC] = useState({ number: '', exp: '', cvc: '', name: '', save: !!save })
