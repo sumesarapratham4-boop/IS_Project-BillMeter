@@ -226,6 +226,7 @@ export function Login() {
 }
 
 
+
 export function Register() {
   const { me, setMe } = useAuth();
   const nav = useNavigate();
@@ -249,6 +250,7 @@ export function Register() {
   const set = k => e =>
     setF({ ...f, [k]: e.target.value });
 
+  // EMAIL/PASSWORD WORKSPACE REGISTRATION
   async function submit(e) {
     e.preventDefault();
     setErr('');
@@ -269,53 +271,39 @@ export function Register() {
     }
 
     setBusy(true);
-
     let createdUser = null;
 
     try {
-
-      // CREATE FIREBASE ACCOUNT
-
       const result = await createUserWithEmailAndPassword(
         auth,
-        f.email,
+        f.email.trim(),
         f.password
       );
 
       createdUser = result.user;
 
       await updateProfile(createdUser, {
-        displayName: f.name
+        displayName: f.name.trim()
       });
-
-      // CREATE TENANT DOCUMENT
 
       const tenantRef = doc(collection(db, 'tenants'));
 
-      // CREATE USER DOCUMENT
-
-      const userRef = doc(
-        db,
-        'users',
-        createdUser.uid
-      );
-
       await setDoc(tenantRef, {
-        name: f.orgName,
+        name: f.orgName.trim(),
         ownerId: createdUser.uid,
         plan_id: 'starter',
         createdAt: serverTimestamp()
       });
 
+      const userRef = doc(db, 'users', createdUser.uid);
+
       await setDoc(userRef, {
-        name: f.name,
-        email: f.email,
+        name: f.name.trim(),
+        email: createdUser.email,
         role: 'owner',
         tenantId: tenantRef.id,
         createdAt: serverTimestamp()
       });
-
-      // LOAD PROFILE
 
       const profile = await loadFirebaseUser(createdUser);
 
@@ -324,19 +312,100 @@ export function Register() {
       }
 
       setMe(profile);
-
       nav('/app/dashboard');
 
     } catch (error) {
-
       console.error(error);
 
-      // Avoid leaving a partially created signed-in session.
       if (createdUser) {
         await signOut(auth).catch(() => {});
       }
 
       setErr(error.message);
+
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // GOOGLE WORKSPACE REGISTRATION
+  async function googleSignUp() {
+    setErr('');
+
+    if (!f.orgName.trim()) {
+      setErr('Please enter your organization name first.');
+      return;
+    }
+
+    if (!agree) {
+      setErr('Please accept the terms.');
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const googleUser = result.user;
+
+      // Check for an existing BillMeter profile
+      const existingProfile = await loadFirebaseUser(googleUser);
+
+      if (existingProfile) {
+        setMe(existingProfile);
+
+        nav(
+          existingProfile.user.role === 'superadmin'
+            ? '/admin'
+            : '/app/dashboard'
+        );
+
+        return;
+      }
+
+      const userName =
+        googleUser.displayName ||
+        googleUser.email?.split('@')[0] ||
+        'User';
+
+      // Create workspace
+      const tenantRef = doc(collection(db, 'tenants'));
+
+      await setDoc(tenantRef, {
+        name: f.orgName.trim(),
+        ownerId: googleUser.uid,
+        plan_id: 'starter',
+        createdAt: serverTimestamp()
+      });
+
+      // Create user profile
+      const userRef = doc(db, 'users', googleUser.uid);
+
+      await setDoc(userRef, {
+        name: userName,
+        email: googleUser.email,
+        role: 'owner',
+        tenantId: tenantRef.id,
+        createdAt: serverTimestamp()
+      });
+
+      const profile = await loadFirebaseUser(googleUser);
+
+      if (!profile) {
+        throw new Error('Unable to load your new workspace profile.');
+      }
+
+      setMe(profile);
+      nav('/app/dashboard');
+
+    } catch (error) {
+      console.error('Google workspace registration error:', error);
+
+      if (error.code === 'auth/popup-closed-by-user') {
+        setErr('Google sign-up was cancelled.');
+      } else {
+        setErr(error.message || 'Google sign-up failed.');
+      }
 
     } finally {
       setBusy(false);
@@ -434,67 +503,7 @@ export function Register() {
 
       </form>
 
-      <p
-        className="muted"
-        style={{
-          textAlign: 'center',
-          marginTop: 16
-        }}
-      >
-        Already have an account?{' '}
-        <Link to="/login">
-          <b>Sign in</b>
-        </Link>
-      </p>
-      {/* GOOGLE LOGIN BUTTON */}
-
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          margin: '22px 0'
-        }}
-      >
-        <div style={{
-          height: 1,
-          background: 'var(--line, #ddd)',
-          flex: 1
-        }} />
-
-        <span className="muted sm">OR</span>
-
-        <div style={{
-          height: 1,
-          background: 'var(--line, #ddd)',
-          flex: 1
-        }} />
-      </div>
-
-      <button
-        type="button"
-        className="btn block"
-        onClick={googleLogin}
-        disabled={busy}
-        style={{
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          gap: 10,
-          width: '100%'
-        }}
-      >
-        <img
-          src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg"
-          alt="Google"
-          width="19"
-          height="19"
-        />
-
-        Continue with Google
-      </button>
-      
-      {/* GOOGLE SIGN-UP BUTTON */}
+      {/* GOOGLE SIGN-UP */}
 
       <div
         style={{
@@ -533,8 +542,7 @@ export function Register() {
           justifyContent: 'center',
           alignItems: 'center',
           gap: 10,
-          width: '100%',
-          marginBottom: 16
+          width: '100%'
         }}
       >
         <img
@@ -547,97 +555,22 @@ export function Register() {
         {busy ? 'Please wait…' : 'Sign up with Google'}
       </button>
 
+      <p
+        className="muted"
+        style={{
+          textAlign: 'center',
+          marginTop: 16
+        }}
+      >
+        Already have an account?{' '}
+        <Link to="/login">
+          <b>Sign in</b>
+        </Link>
+      </p>
+
     </Layout>
   );
 }
-
-  // GOOGLE SIGN-UP / CREATE WORKSPACE
-  async function googleSignUp() {
-    setErr('');
-
-    if (!f.orgName.trim()) {
-      setErr('Please enter your organization name first.');
-      return;
-    }
-
-    if (!agree) {
-      setErr('Please accept the Terms of Service and Privacy Policy.');
-      return;
-    }
-
-    setBusy(true);
-
-    try {
-      // Open Google account selection
-      const result = await signInWithPopup(auth, googleProvider);
-      const googleUser = result.user;
-
-      // Check whether this Google account already has a workspace
-      const existingProfile = await loadFirebaseUser(googleUser);
-
-      if (existingProfile) {
-        setMe(existingProfile);
-
-        nav(
-          existingProfile.user.role === 'superadmin'
-            ? '/admin'
-            : '/app/dashboard'
-        );
-
-        return;
-      }
-
-      // Use Google's profile information
-      const userName =
-        googleUser.displayName ||
-        googleUser.email?.split('@')[0] ||
-        'User';
-
-      // Create workspace
-      const tenantRef = doc(collection(db, 'tenants'));
-
-      await setDoc(tenantRef, {
-        name: f.orgName.trim(),
-        ownerId: googleUser.uid,
-        plan_id: 'starter',
-        createdAt: serverTimestamp()
-      });
-
-      // Create user profile
-      const userRef = doc(db, 'users', googleUser.uid);
-
-      await setDoc(userRef, {
-        name: userName,
-        email: googleUser.email,
-        role: 'owner',
-        tenantId: tenantRef.id,
-        createdAt: serverTimestamp()
-      });
-
-      // Load the new profile
-      const profile = await loadFirebaseUser(googleUser);
-
-      if (!profile) {
-        throw new Error('Workspace created, but profile could not be loaded.');
-      }
-
-      setMe(profile);
-      nav('/app/dashboard');
-
-    } catch (error) {
-      console.error('Google workspace signup error:', error);
-
-      if (error.code === 'auth/popup-closed-by-user') {
-        setErr('Google sign-up was cancelled.');
-      } else {
-        setErr(error.message || 'Google sign-up failed.');
-      }
-
-    } finally {
-      setBusy(false);
-    }
-  }
-
 
 export function Forgot() {
   const [email, setEmail] = useState('');
