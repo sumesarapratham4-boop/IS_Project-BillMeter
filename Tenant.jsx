@@ -509,27 +509,213 @@ export function CardForm({ onSubmit, busy, label, save }) {
     <button className="btn pri block" disabled={busy}>{busy ? 'Processing…' : label}</button></form>
 }
 
+
 export function Billing() {
-  const s = useApi('/billing'), toast = useToast(), nav = useNavigate(), [modal, setModal] = useState(false), [busy, setBusy] = useState(false), [code, setCode] = useState('')
-  const act = async (fn, msg) => { setBusy(true); try { await fn(); toast(msg); s.reload() } catch (e) { toast(e.message, 'bad') } finally { setBusy(false) } }
-  return <><Head title="Billing" sub="Plan, payment method and your upcoming invoice" />
-    <Load s={s}>{s.data && (() => {
-      const d = s.data, p = d.plan
-      return <><div className="grid g21"><Card className="hero-card"><div className="muted sm" style={{ color: '#e0e7ff' }}>Current plan</div><div style={{ fontSize: 30, fontWeight: 800, margin: '4px 0' }}>{p.name} <span style={{ fontSize: 16, fontWeight: 500 }}>· {money(p.price)}/mo</span></div>
-        <div style={{ color: '#e0e7ff', marginBottom: 14 }}>Billing period started {dt(d.periodStart)}{d.credit > 0 && ` · ${money(d.credit)} credit available`}</div><button className="btn" style={{ background: '#fff', color: '#4f46e5' }} onClick={() => nav('/app/plans')}>Change plan</button></Card>
-        <div className="ccard"><div className="row"><b>{d.card ? d.card.brand : 'No card'}</b><CreditCard /></div><div className="num mono">{d.card ? `•••• •••• •••• ${d.card.last4}` : '•••• •••• •••• ••••'}</div>
-          <div className="row"><span className="sm" style={{ opacity: .8 }}>Payment method</span><button className="btn sm" style={{ background: 'rgba(255,255,255,.2)', color: '#fff', border: 0 }} onClick={() => setModal(true)}>{d.card ? 'Update' : 'Add card'}</button></div></div></div>
-        <div className="grid g21"><Card><div className="row"><h2>Upcoming invoice</h2><Badge tone="warn">Estimate</Badge></div>
-          {d.lines.map((l, i) => <div key={i} className="line"><span className="muted">{l.label}</span><b style={{ color: l.amount < 0 ? 'var(--green)' : undefined }}>{money(l.amount)}</b></div>)}
-          <div className="line" style={{ borderTop: '1px solid var(--line)', marginTop: 6 }}><span className="muted">Subtotal after discounts</span><span>{money(d.taxable)}</span></div><div className="line"><span className="muted">GST (18%)</span><span>{money(d.tax)}</span></div>
-          <div className="line total"><span>Total due</span><span>{money(d.total)}</span></div>
-          <button className="btn pri" style={{ marginTop: 14 }} disabled={busy} onClick={() => act(async () => { await api('/billing/close', { method: 'POST' }); nav('/app/invoices') }, 'Invoice generated')}>Close period and generate invoice</button></Card>
-          <Card><h2><Tag size={15} style={{ verticalAlign: -2 }} /> Coupon</h2><div className="gap" style={{ flexWrap: 'nowrap' }}><input value={code} onChange={e => setCode(e.target.value)} placeholder="Try WELCOME10" /><button className="btn" disabled={!code || busy} onClick={() => act(() => api('/billing/coupon', { method: 'POST', body: { code } }), 'Coupon applied')}>Apply</button></div>
-            {d.coupon && <div className="alert ok" style={{ marginTop: 12, marginBottom: 0 }}><Check size={16} />{d.coupon.code} — {d.coupon.pct}% off next invoice</div>}
-            <h2 style={{ marginTop: 20 }}><Wallet size={15} style={{ verticalAlign: -2 }} /> Account credit</h2><div className="kpi-v">{money(d.credit)}</div><p className="muted sm">Credit from plan downgrades is applied to your next invoice.</p></Card></div>
-        {modal && <Modal title={d.card ? 'Update payment method' : 'Add payment method'} onClose={() => setModal(false)}><CardForm label="Save card" busy={busy} onSubmit={c => act(async () => { await api('/billing/card', { method: 'POST', body: c }); setModal(false) }, 'Payment method saved')} /></Modal>}</>
-    })()}</Load></>
+  const { me } = useAuth()
+  const toast = useToast()
+  const nav = useNavigate()
+
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+  const [modal, setModal] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [code, setCode] = useState('')
+
+  async function loadBilling() {
+    try {
+      setLoading(true)
+
+      const tenantId = me?.tenant?.id
+      if (!tenantId) return
+
+      const tenantSnap = await getDoc(doc(db, 'tenants', tenantId))
+
+      if (!tenantSnap.exists()) {
+        throw new Error('Tenant not found')
+      }
+
+      const tenant = tenantSnap.data()
+
+      const planSnap = await getDoc(doc(db, 'plans', tenant.plan_id))
+
+      if (!planSnap.exists()) {
+        throw new Error('Plan not found in Firebase')
+      }
+
+      const p = planSnap.data()
+
+      setData({
+        plan: { id: planSnap.id, ...p },
+        periodStart: tenant.periodStart || tenant.createdAt,
+        credit: tenant.credit || 0,
+        card: tenant.card || null,
+        lines: [
+          { label: 'Monthly subscription', amount: p.price || 0 }
+        ],
+        taxable: p.price || 0,
+        tax: (p.price || 0) * 0.18,
+        total: (p.price || 0) * 1.18,
+        coupon: tenant.coupon || null
+      })
+
+      setError(null)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadBilling()
+  }, [me?.tenant?.id])
+
+  const s = {
+    data,
+    loading,
+    error,
+    reload: loadBilling
+  }
+
+  const act = async (fn, msg) => {
+    setBusy(true)
+    try {
+      await fn()
+      toast(msg)
+      await loadBilling()
+    } catch (e) {
+      toast(e.message, 'bad')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <>
+    <Head title="Billing" sub="Plan, payment method and your upcoming invoice" />
+
+    <Load s={s}>
+      {s.data && (() => {
+        const d = s.data
+        const p = d.plan
+
+        return <>
+          <div className="grid g21">
+            <Card className="hero-card">
+              <div className="muted sm" style={{ color: '#e0e7ff' }}>
+                Current plan
+              </div>
+
+              <div style={{ fontSize: 30, fontWeight: 800, margin: '4px 0' }}>
+                {p.name} <span style={{ fontSize: 16, fontWeight: 500 }}>· {money(p.price)}/mo</span>
+              </div>
+
+              <div style={{ color: '#e0e7ff', marginBottom: 14 }}>
+                Billing period started {dt(d.periodStart)}
+              </div>
+
+              <button className="btn" style={{ background: '#fff', color: '#4f46e5' }}
+                onClick={() => nav('/app/plans')}>
+                Change plan
+              </button>
+            </Card>
+
+            <div className="ccard">
+              <div className="row">
+                <b>{d.card ? d.card.brand : 'No card'}</b>
+                <CreditCard />
+              </div>
+
+              <div className="num mono">
+                {d.card ? `•••• •••• •••• ${d.card.last4}` : '•••• •••• •••• ••••'}
+              </div>
+
+              <div className="row">
+                <span className="sm" style={{ opacity: .8 }}>Payment method</span>
+                <button className="btn sm"
+                  style={{ background: 'rgba(255,255,255,.2)', color: '#fff', border: 0 }}
+                  onClick={() => setModal(true)}>
+                  {d.card ? 'Update' : 'Add card'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid g21">
+            <Card>
+              <div className="row">
+                <h2>Upcoming invoice</h2>
+                <Badge tone="warn">Estimate</Badge>
+              </div>
+
+              {d.lines.map((l, i) => (
+                <div key={i} className="line">
+                  <span className="muted">{l.label}</span>
+                  <b>{money(l.amount)}</b>
+                </div>
+              ))}
+
+              <div className="line" style={{ borderTop: '1px solid var(--line)', marginTop: 6 }}>
+                <span className="muted">Subtotal after discounts</span>
+                <span>{money(d.taxable)}</span>
+              </div>
+
+              <div className="line">
+                <span className="muted">GST (18%)</span>
+                <span>{money(d.tax)}</span>
+              </div>
+
+              <div className="line total">
+                <span>Total due</span>
+                <span>{money(d.total)}</span>
+              </div>
+
+              <button className="btn pri" style={{ marginTop: 14 }}
+                disabled={true}>
+                Invoice generation will be enabled after Cloud Function setup
+              </button>
+            </Card>
+
+            <Card>
+              <h2><Tag size={15} style={{ verticalAlign: -2 }} /> Coupon</h2>
+
+              <div className="gap" style={{ flexWrap: 'nowrap' }}>
+                <input value={code} onChange={e => setCode(e.target.value)}
+                  placeholder="Try WELCOME10" />
+                <button className="btn" disabled={true}>
+                  Apply
+                </button>
+              </div>
+
+              <p className="muted sm">
+                Coupon application will be enabled after Cloud Function setup.
+              </p>
+
+              <h2 style={{ marginTop: 20 }}>
+                <Wallet size={15} style={{ verticalAlign: -2 }} /> Account credit
+              </h2>
+
+              <div className="kpi-v">{money(d.credit)}</div>
+
+              <p className="muted sm">
+                Credit from plan downgrades is applied to your next invoice.
+              </p>
+            </Card>
+          </div>
+
+          {modal && (
+            <Modal title={d.card ? 'Update payment method' : 'Add payment method'}
+              onClose={() => setModal(false)}>
+              <p>Payment provider integration is required to securely save a payment method.</p>
+              <button className="btn" onClick={() => setModal(false)}>Close</button>
+            </Modal>
+          )}
+        </>
+      })()}
+    </Load>
+  </>
 }
+
 
 function download(i, org) {
   const rows = i.lines.map(l => `<tr><td>${l.label}</td><td style="text-align:right">${money(l.amount)}</td></tr>`).join('')
