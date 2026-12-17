@@ -4,11 +4,11 @@ import { LayoutDashboard, BarChart3, CreditCard, Receipt, Layers, Users, Code2, 
 import { useAuth, api } from './api.jsx'
 import { Logo } from './art.jsx'
 import { Spinner, Badge, Avatar } from './ui.jsx'
-import Landing from './pages/Landing.jsx'
-import { Login, Register, Forgot, Reset, Invite } from './pages/Auth.jsx'
-import { Dashboard, Usage, Billing, Invoices, Plans } from './pages/Tenant.jsx'
-import { Team, Developers, Notifications, Security, LedgerPage } from './pages/More.jsx'
-import { Admin, AdminLedger } from './pages/Admin.jsx'
+import Landing from './Landing.jsx'
+import { Login, Register, Forgot, Reset, Invite } from './Auth.jsx'
+import { Dashboard, Usage, Billing, Invoices, Plans } from './Tenant.jsx'
+import { Team, Developers, Notifications, Security, LedgerPage } from './More.jsx'
+import { Admin, AdminLedger } from './Admin.jsx'
 
 function Guard({ role, children }) {
   const { me } = useAuth()
