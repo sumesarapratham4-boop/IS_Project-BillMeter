@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Eye, EyeOff, ArrowRight, Zap, ShieldCheck } from 'lucide-react'
-import { api, useApi, useAuth } from '../api.jsx'
+import { api, useApi, useAuth } from './api.jsx'
 import { AuthArt, Logo } from '../art.jsx'
 import { Field, Spinner } from '../ui.jsx'
 
