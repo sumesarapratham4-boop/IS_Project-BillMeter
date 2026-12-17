@@ -498,6 +498,93 @@ export function Register() {
   );
 }
 
+  // GOOGLE SIGN-UP / CREATE WORKSPACE
+  async function googleSignUp() {
+    setErr('');
+
+    if (!f.orgName.trim()) {
+      setErr('Please enter your organization name first.');
+      return;
+    }
+
+    if (!agree) {
+      setErr('Please accept the Terms of Service and Privacy Policy.');
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      // Open Google account selection
+      const result = await signInWithPopup(auth, googleProvider);
+      const googleUser = result.user;
+
+      // Check whether this Google account already has a workspace
+      const existingProfile = await loadFirebaseUser(googleUser);
+
+      if (existingProfile) {
+        setMe(existingProfile);
+
+        nav(
+          existingProfile.user.role === 'superadmin'
+            ? '/admin'
+            : '/app/dashboard'
+        );
+
+        return;
+      }
+
+      // Use Google's profile information
+      const userName =
+        googleUser.displayName ||
+        googleUser.email?.split('@')[0] ||
+        'User';
+
+      // Create workspace
+      const tenantRef = doc(collection(db, 'tenants'));
+
+      await setDoc(tenantRef, {
+        name: f.orgName.trim(),
+        ownerId: googleUser.uid,
+        plan_id: 'starter',
+        createdAt: serverTimestamp()
+      });
+
+      // Create user profile
+      const userRef = doc(db, 'users', googleUser.uid);
+
+      await setDoc(userRef, {
+        name: userName,
+        email: googleUser.email,
+        role: 'owner',
+        tenantId: tenantRef.id,
+        createdAt: serverTimestamp()
+      });
+
+      // Load the new profile
+      const profile = await loadFirebaseUser(googleUser);
+
+      if (!profile) {
+        throw new Error('Workspace created, but profile could not be loaded.');
+      }
+
+      setMe(profile);
+      nav('/app/dashboard');
+
+    } catch (error) {
+      console.error('Google workspace signup error:', error);
+
+      if (error.code === 'auth/popup-closed-by-user') {
+        setErr('Google sign-up was cancelled.');
+      } else {
+        setErr(error.message || 'Google sign-up failed.');
+      }
+
+    } finally {
+      setBusy(false);
+    }
+  }
+
 
 export function Forgot() {
   const [email, setEmail] = useState('');
