@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Copy, Trash2, Plus, UserPlus, KeyRound, ShieldCheck, ShieldAlert, Lock, CheckCircle2 } from 'lucide-react'
-import { api, useApi, useAuth } from '../api.jsx'
+import { api, useApi, useAuth } from './api.jsx'
 import { Card, Badge, Spinner, Modal, Field, Meter, Avatar, Empty, useToast, ago, dt } from '../ui.jsx'
 import { Head, Load, LABEL } from './Tenant.jsx'
 
