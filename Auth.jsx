@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Eye, EyeOff, ArrowRight, Zap, ShieldCheck } from 'lucide-react'
 import { api, useApi, useAuth } from './api.jsx'
-import { AuthArt, Logo } from '../art.jsx'
-import { Field, Spinner } from '../ui.jsx'
+import { AuthArt, Logo } from './art.jsx'
+import { Field, Spinner } from './ui.jsx'
 
 function Layout({ mode, title, sub, children }) {
   return <div className="auth"><div className="auth-art"><Link to="/"><Logo light /></Link><div><AuthArt mode={mode} /><h2>Billing you can verify, usage you can trust.</h2><p>Multi-tenant metering, invoicing and a tamper-evident audit ledger in one place.</p></div><span className="gap sm" style={{ color: '#c7d2fe' }}><ShieldCheck size={15} />bcrypt · JWT · two-factor · role-based access</span></div>
