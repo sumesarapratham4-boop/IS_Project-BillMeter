@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Building2, Gauge, Receipt, Link2, ShieldCheck, TrendingUp, ArrowRight, Sparkles } from 'lucide-react'
-import { useApi } from '../api.jsx'
+import { useApi } from './api.jsx'
 import { HeroArt, Logo } from '../art.jsx'
 import { Card, fmt } from '../ui.jsx'
 const FEATURES = [
