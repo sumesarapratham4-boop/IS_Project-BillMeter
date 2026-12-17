@@ -15,27 +15,33 @@ import { auth, db } from "./firebase";
 
 // Keep this temporarily for the remaining backend features.
 // We will migrate these API calls in the next phase.
+
 export async function api(path, { method = "GET", body } = {}) {
-  const r = await fetch("/api" + path, {
-    method,
-    credentials: "same-origin",
-    headers: body
-      ? { "Content-Type": "application/json" }
-      : {},
-    body: body ? JSON.stringify(body) : undefined
-  });
+  try {
+    const r = await fetch("/api" + path, {
+      method,
+      credentials: "same-origin",
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined
+    });
 
-  const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      throw new Error(
+        `Backend error ${r.status}: ${path}`
+      );
+    }
 
-  if (!r.ok) {
-    throw Object.assign(
-      new Error(d.error || "Request failed"),
-      { status: r.status, data: d }
+    return await r.json();
+
+  } catch (error) {
+    console.error("API Error:", error);
+
+    throw new Error(
+      `Cannot connect to the old backend (${path}). Your Express API is not running or is unavailable on this hosting service.`
     );
   }
-
-  return d;
 }
+
 
 const Ctx = createContext(null);
 
