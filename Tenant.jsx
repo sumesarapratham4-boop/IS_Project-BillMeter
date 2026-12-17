@@ -3,33 +3,314 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Layers, DollarSign, Zap, Users, TrendingUp, AlertTriangle, Plus, Download, Printer, CreditCard, Tag, Wallet, HardDrive, Activity, Check } from 'lucide-react'
 import { api, useApi, useAuth } from './api.jsx'
 import { Card, KPI, Badge, Spinner, Meter, Modal, Field, AreaChart, Donut, Empty, useToast, fmt, money, dt, ago } from './ui.jsx'
-import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore'
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  doc,
+  getDoc
+} from 'firebase/firestore'
+
 import { db } from './firebase'
 
 export const LABEL = { tenant_created: 'Workspace created', plan_changed: 'Plan changed', usage_aggregated: 'Usage aggregated', invoice_generated: 'Invoice generated', payment_succeeded: 'Payment received', payment_failed: 'Payment failed', seat_added: 'Team member added', seat_removed: 'Team member removed', tenant_status: 'Workspace status changed' }
 export const Head = ({ title, sub, children }) => <div className="page-h row"><div><h1>{title}</h1><p>{sub}</p></div><div className="gap">{children}</div></div>
 export const Load = ({ s, children }) => s.loading ? <Spinner /> : s.error ? <div className="alert bad">{s.error}</div> : children
 
-export function Dashboard() {
-  const { me } = useAuth(), s = useApi('/dashboard'), toast = useToast()
-  const sim = async () => { await api('/usage/simulate', { method: 'POST', body: { resource: 'api', quantity: 5000 } }); toast('Recorded 5,000 API calls'); s.reload() }
-  const h = new Date().getHours(), hi = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
-  return <><Head title={`${hi}, ${me.user.name.split(' ')[0]}`} sub={`Here’s how ${me.tenant.name} is doing this billing period.`}><button className="btn pri" onClick={sim}><Zap size={16} />Simulate 5,000 API calls</button></Head>
-    <Load s={s}>{s.data && (() => {
-      const { plan, usage, estimate, daily, activity, unpaid } = s.data, pa = usage.api / plan.api_limit, ps = usage.storage / plan.storage_limit
-      return <>
-        {pa >= 0.8 && <div className={'alert ' + (pa >= 1 ? 'bad' : 'warn')}><AlertTriangle size={18} />API usage is at {Math.round(pa * 100)}% of your {plan.name} plan limit{pa >= 1 && ' — overage charges now apply'}. <Link to="/app/plans"><b>Compare plans</b></Link></div>}
-        {ps >= 0.8 && <div className="alert warn"><AlertTriangle size={18} />Storage is at {Math.round(ps * 100)}% of your plan limit.</div>}
-        {unpaid > 0 && <div className="alert bad"><AlertTriangle size={18} />You have {unpaid} unpaid invoice{unpaid > 1 ? 's' : ''}. <Link to="/app/invoices"><b>Review invoices</b></Link></div>}
-        <div className="grid g4"><KPI icon={Layers} label="Current plan" value={plan.name} grad="g-violet" sub={`${money(plan.price)} / month`} /><KPI icon={DollarSign} label="Estimated next invoice" value={money(estimate)} grad="g-green" sub="incl. 18% GST" />
-          <KPI icon={TrendingUp} label="API calls this period" value={fmt(usage.api)} grad="g-blue" sub={`of ${fmt(plan.api_limit)}`} /><KPI icon={Users} label="Team seats" value={`${usage.seats} / ${plan.seat_limit}`} grad="g-amber" sub="incl. pending invites" /></div>
-        <div className="grid g21"><Card><h2>API calls, last 14 days</h2><AreaChart data={daily} id="dash" /></Card>
-          <Card><h2>Plan usage</h2><Donut size={150} center={Math.min(100, Math.round(pa * 100)) + '%'} sub="API limit" parts={[{ label: 'Used', value: Math.min(usage.api, plan.api_limit), color: pa >= 1 ? '#ef4444' : pa >= .8 ? '#f59e0b' : '#7c3aed' }, { label: 'Remaining', value: Math.max(0, plan.api_limit - usage.api), color: '#e5e7eb' }]} /></Card></div>
-        <div className="grid g2"><Card><h2>Quick actions</h2><div className="gap"><Link className="btn" to="/app/billing"><CreditCard size={16} />Review billing</Link><Link className="btn" to="/app/team"><Users size={16} />Invite teammate</Link><Link className="btn" to="/app/developers"><Plus size={16} />Create API key</Link></div></Card>
-          <Card><h2>Recent activity</h2>{activity.length ? activity.map((a, i) => <div className="line" key={i}><span><Activity size={14} className="muted" style={{ verticalAlign: -2, marginRight: 7 }} />{LABEL[a.type] || a.type}</span><span className="muted sm">{ago(a.ts)}</span></div>) : <Empty>No activity yet</Empty>}</Card></div></>
-    })()}</Load></>
-}
 
+export function Dashboard() {
+  const { me } = useAuth()
+  const toast = useToast()
+
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  async function loadDashboard() {
+    try {
+      setLoading(true)
+      setError('')
+
+      const tenantId = me?.tenant?.id
+
+      if (!tenantId) {
+        throw new Error('Workspace not found. Please log in again.')
+      }
+
+      // Get workspace
+      const tenantSnap = await getDoc(doc(db, 'tenants', tenantId))
+
+      if (!tenantSnap.exists()) {
+        throw new Error('Workspace does not exist in Firebase.')
+      }
+
+      const tenant = tenantSnap.data()
+
+      // Get subscription plan
+      const planSnap = await getDoc(doc(db, 'plans', tenant.plan_id))
+
+      if (!planSnap.exists()) {
+        throw new Error('Subscription plan not found in Firestore.')
+      }
+
+      const plan = planSnap.data()
+
+      // Get usage events
+      const usageQuery = query(
+        collection(db, 'usage_events'),
+        where('tenantId', '==', tenantId)
+      )
+
+      const usageSnap = await getDocs(usageQuery)
+
+      const events = usageSnap.docs.map(d => ({
+        id: d.id,
+        ...d.data()
+      }))
+
+      // Current billing period
+      const periodStart = tenant.period_start?.toDate
+        ? tenant.period_start.toDate()
+        : new Date(new Date().getFullYear(), new Date().getMonth(), 1)
+
+      const currentEvents = events.filter(e => {
+        const date = e.createdAt?.toDate?.()
+        return date && date >= periodStart
+      })
+
+      const apiUsage = currentEvents
+        .filter(e => e.resource === 'api')
+        .reduce((sum, e) => sum + Number(e.quantity || 0), 0)
+
+      const storageUsage = currentEvents
+        .filter(e => e.resource === 'storage')
+        .reduce((sum, e) => sum + Number(e.quantity || 0), 0)
+
+      // Count team members
+      const usersQuery = query(
+        collection(db, 'users'),
+        where('tenantId', '==', tenantId)
+      )
+
+      const usersSnap = await getDocs(usersQuery)
+
+      // Get invoices
+      const invoiceQuery = query(
+        collection(db, 'invoices'),
+        where('tenantId', '==', tenantId)
+      )
+
+      const invoiceSnap = await getDocs(invoiceQuery)
+
+      const invoices = invoiceSnap.docs.map(d => ({
+        id: d.id,
+        ...d.data()
+      }))
+
+      const unpaid = invoices.filter(
+        i => !['paid', 'cancelled'].includes(i.status)
+      ).length
+
+      // Last 14 days chart
+      const daily = Array.from({ length: 14 }, (_, i) => {
+        const date = new Date()
+        date.setDate(date.getDate() - (13 - i))
+
+        const total = events
+          .filter(e => {
+            const eventDate = e.createdAt?.toDate?.()
+            return e.resource === 'api' &&
+              eventDate &&
+              eventDate.toDateString() === date.toDateString()
+          })
+          .reduce((sum, e) => sum + Number(e.quantity || 0), 0)
+
+        return {
+          date: date.toLocaleDateString('en-IN', {
+            day: 'numeric',
+            month: 'short'
+          }),
+          value: total
+        }
+      })
+
+      const activity = events
+        .sort((a, b) =>
+          (b.createdAt?.toMillis?.() || 0) -
+          (a.createdAt?.toMillis?.() || 0)
+        )
+        .slice(0, 5)
+        .map(e => ({
+          type: e.type || 'usage_aggregated',
+          ts: e.createdAt?.toDate?.() || new Date()
+        }))
+
+      const seats = usersSnap.size
+
+      const basePrice = Number(plan.price || 0)
+      const estimated = basePrice +
+        Math.max(0, apiUsage - Number(plan.api_limit || 0)) *
+        Number(plan.api_rate || 0)
+
+      setData({
+        plan,
+        usage: {
+          api: apiUsage,
+          storage: storageUsage,
+          seats
+        },
+        estimate: estimated * 1.18,
+        daily,
+        activity,
+        unpaid
+      })
+
+    } catch (e) {
+      console.error('Dashboard Firebase error:', e)
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (me?.tenant?.id) {
+      loadDashboard()
+    }
+  }, [me?.tenant?.id])
+
+  const sim = () => {
+    toast('Usage simulation requires a Firebase Cloud Function.', 'bad')
+  }
+
+  const h = new Date().getHours()
+  const hi = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+
+  if (loading) return <Spinner />
+
+  if (error) {
+    return <div className="alert bad">{error}</div>
+  }
+
+  if (!data) return <Empty>No dashboard data available.</Empty>
+
+  const { plan, usage, estimate, daily, activity, unpaid } = data
+
+  const pa = usage.api / Math.max(1, Number(plan.api_limit || 1))
+  const ps = usage.storage / Math.max(1, Number(plan.storage_limit || 1))
+
+  return (
+    <>
+      <Head
+        title={`${hi}, ${me.user.name.split(' ')[0]}`}
+        sub={`Here’s how ${me.tenant.name} is doing this billing period.`}
+      >
+        <button className="btn pri" onClick={sim}>
+          <Zap size={16} />Simulate 5,000 API calls
+        </button>
+      </Head>
+
+      {pa >= 0.8 && (
+        <div className={'alert ' + (pa >= 1 ? 'bad' : 'warn')}>
+          <AlertTriangle size={18} />
+          API usage is at {Math.round(pa * 100)}% of your {plan.name} plan limit.
+          <Link to="/app/plans"><b>Compare plans</b></Link>
+        </div>
+      )}
+
+      {ps >= 0.8 && (
+        <div className="alert warn">
+          <AlertTriangle size={18} />
+          Storage is at {Math.round(ps * 100)}% of your plan limit.
+        </div>
+      )}
+
+      {unpaid > 0 && (
+        <div className="alert bad">
+          <AlertTriangle size={18} />
+          You have {unpaid} unpaid invoices.
+          <Link to="/app/invoices"><b>Review invoices</b></Link>
+        </div>
+      )}
+
+      <div className="grid g4">
+        <KPI icon={Layers} label="Current plan" value={plan.name}
+          grad="g-violet" sub={`${money(plan.price)} / month`} />
+
+        <KPI icon={DollarSign} label="Estimated next invoice"
+          value={money(estimate)} grad="g-green" sub="incl. 18% GST" />
+
+        <KPI icon={TrendingUp} label="API calls this period"
+          value={fmt(usage.api)} grad="g-blue"
+          sub={`of ${fmt(plan.api_limit)}`} />
+
+        <KPI icon={Users} label="Team seats"
+          value={`${usage.seats} / ${plan.seat_limit}`}
+          grad="g-amber" sub="incl. pending invites" />
+      </div>
+
+      <div className="grid g21">
+        <Card>
+          <h2>API calls, last 14 days</h2>
+          <AreaChart data={daily} id="dash" />
+        </Card>
+
+        <Card>
+          <h2>Plan usage</h2>
+          <Donut
+            size={150}
+            center={Math.min(100, Math.round(pa * 100)) + '%'}
+            sub="API limit"
+            parts={[
+              {
+                label: 'Used',
+                value: Math.min(usage.api, plan.api_limit),
+                color: pa >= 1 ? '#ef4444' : pa >= .8 ? '#f59e0b' : '#7c3aed'
+              },
+              {
+                label: 'Remaining',
+                value: Math.max(0, plan.api_limit - usage.api),
+                color: '#e5e7eb'
+              }
+            ]}
+          />
+        </Card>
+      </div>
+
+      <div className="grid g2">
+        <Card>
+          <h2>Quick actions</h2>
+          <div className="gap">
+            <Link className="btn" to="/app/billing">
+              <CreditCard size={16} />Review billing
+            </Link>
+            <Link className="btn" to="/app/team">
+              <Users size={16} />Invite teammate
+            </Link>
+            <Link className="btn" to="/app/developers">
+              <Plus size={16} />Create API key
+            </Link>
+          </div>
+        </Card>
+
+        <Card>
+          <h2>Recent activity</h2>
+          {activity.length ? activity.map((a, i) => (
+            <div className="line" key={i}>
+              <span>
+                <Activity size={14} className="muted"
+                  style={{ verticalAlign: -2, marginRight: 7 }} />
+                {LABEL[a.type] || a.type}
+              </span>
+              <span className="muted sm">{ago(a.ts)}</span>
+            </div>
+          )) : <Empty>No activity yet</Empty>}
+        </Card>
+      </div>
+    </>
+  )
+}
 
 export function Usage() {
   const { me } = useAuth()
