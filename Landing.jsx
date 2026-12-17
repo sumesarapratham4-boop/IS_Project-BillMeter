@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom'
 import { Building2, Gauge, Receipt, Link2, ShieldCheck, TrendingUp, ArrowRight, Sparkles } from 'lucide-react'
 import { useApi } from './api.jsx'
-import { HeroArt, Logo } from '../art.jsx'
-import { Card, fmt } from '../ui.jsx'
+import { HeroArt, Logo } from './art.jsx'
+import { Card, fmt } from './ui.jsx'
 const FEATURES = [
   [Building2, 'g-blue', 'True multi-tenancy', 'Every workspace is isolated by tenant ID on every query. One customer can never read another customer’s usage, invoices or team.'],
   [Gauge, 'g-green', 'Real-time metering API', 'Send usage events with a secret API key. Idempotency keys stop double counting, and limit alerts fire at 80% and 100%.'],
